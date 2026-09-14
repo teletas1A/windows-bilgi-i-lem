@@ -1,0 +1,34 @@
+{
+  "name": "guvenli-bilgi-islem",
+  "version": "1.0.0",
+  "description": "Guvenli Bilgi Islem - masaustu uygulamasi",
+  "author": "Guvenli Bilgi Islem",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "31.7.6",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "com.guvenlibilgiislem.win",
+    "productName": "Guvenli Bilgi Islem",
+    "directories": { "output": "dist" },
+    "files": [ "main.js" ],
+    "extraResources": [ "icon.ico" ],
+    "win": {
+      "target": [ { "target": "nsis", "arch": ["x64"] } ],
+      "icon": "icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Guvenli Bilgi Islem"
+    }
+  }
+}
