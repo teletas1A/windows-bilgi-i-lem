@@ -5,7 +5,10 @@ const os = require('os')
 const path = require('path')
 const assert = require('assert')
 const { Store, detectTonerChange } = require('../lib/store')
-const { pollPrinter } = require('../lib/printer')
+const { pollPrinter, classifyToner } = require('../lib/printer')
+const { mapWebRows, parseNumber } = require('../lib/web-scrape')
+const { forecastToner } = require('../lib/forecast')
+const http = require('http')
 const fake = require('./fake-printer')
 
 let pass = 0
@@ -210,6 +213,109 @@ test('erisilemeyen cihaz hata mesajiyla doner, cokmez', async () => {
   const res = await pollPrinter('127.0.0.1', { port: 1199, timeoutMs: 600, retries: 0 })
   assert.strictEqual(res.ok, false)
   assert.ok(res.error && res.error.length > 0)
+})
+
+// --- 6. Web arayuzu okuma ---
+test('web arayuzundeki Ingilizce etiketler cozulur', () => {
+  const m = mapWebRows([
+    { label: 'Page Counter', value: '12,500' },
+    { label: 'Toner Replace Count', value: '3' },
+    { label: 'Drum Remaining Life', value: '75%' },
+    { label: 'Status', value: 'Toner Low' }
+  ])
+  assert.strictEqual(m.pages, 12500)
+  assert.strictEqual(m.tonerReplaceCount, 3)
+  assert.strictEqual(m.drumPercent, 75)
+  assert.strictEqual(m.statusText, 'Toner Low')
+})
+test('web arayuzundeki Turkce etiketler cozulur', () => {
+  const m = mapWebRows([
+    { label: 'Sayfa Sayacı', value: '31.255' },
+    { label: 'Toner Değiştirme Sayısı', value: '5' },
+    { label: 'Tambur Kalan Ömrü', value: '%44' }
+  ])
+  assert.strictEqual(m.pages, 31255)
+  assert.strictEqual(m.tonerReplaceCount, 5)
+  assert.strictEqual(m.drumPercent, 44)
+})
+test('sayfa sayisi yuzde alanina yazilmaz', () => {
+  const m = mapWebRows([{ label: 'Drum Remaining Pages', value: '9000' }])
+  assert.strictEqual(m.drumPercent, undefined)
+  assert.strictEqual(m.drumRemainingPages, 9000)
+})
+test('binlik ayiraclari dogru cozulur', () => {
+  assert.strictEqual(parseNumber('12,500'), 12500)
+  assert.strictEqual(parseNumber('12.500'), 12500)
+  assert.strictEqual(parseNumber('%9'), 9)
+  assert.strictEqual(parseNumber('Hazır'), null)
+})
+test('SNMP kapaliyken degerler web arayuzunden okunur', async () => {
+  const html = '<html><body><table>' +
+    '<tr><th>Page Counter</th><td>8,120</td></tr>' +
+    '<tr><th>Toner Remaining</th><td>12%</td></tr>' +
+    '<tr><th>Toner Replace Count</th><td>7</td></tr>' +
+    '<tr><th>Status</th><td>Toner Low</td></tr></table></body></html>'
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/etc/mnt_info.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(html) } else { res.writeHead(404); res.end('') }
+  })
+  await new Promise((r) => srv.listen(80, '127.0.0.1', r))
+  try {
+    const res = await pollPrinter('127.0.0.1', { port: 1198, timeoutMs: 500, retries: 0, web: true, webTimeoutMs: 2000 })
+    assert.strictEqual(res.ok, true, 'web arayuzu yanit verince cihaz ayakta sayilmali')
+    assert.strictEqual(res.pages, 8120)
+    assert.strictEqual(res.toner.percent, 12)
+    assert.strictEqual(res.sources.pages, 'web')
+    assert.strictEqual(res.mapped.tonerReplaceCount, 7)
+    assert.strictEqual(res.tonerState, 'azaldi')
+  } finally { srv.close() }
+})
+
+// --- 7. Toner durumu ve uyarilar ---
+test('yazicinin bildirdigi durum azaldi/bitti olarak siniflanir', () => {
+  assert.strictEqual(classifyToner({ errors: [{ key: 'noToner' }], toner: {} }), 'bitti')
+  assert.strictEqual(classifyToner({ errors: [], statusText: 'Toneri Değiştir', toner: {} }), 'bitti')
+  assert.strictEqual(classifyToner({ errors: [{ key: 'lowToner' }], toner: {} }), 'azaldi')
+  assert.strictEqual(classifyToner({ errors: [], statusText: 'Hazır', toner: { percent: 60 } }), null)
+})
+test('yuzde bilinmese de yazici bildirimiyle uyari uretilir', () => {
+  const st = tmpStore()
+  const d = st.addDevice({ name: 'A', host: '10.0.0.81' })
+  const base = { at: new Date().toISOString(), ok: true, pages: 1000, toner: { percent: null }, drum: {}, errors: [], mapped: {}, sources: {} }
+  const a = st.recordSnapshot(d.id, Object.assign({}, base, { tonerState: 'azaldi' }))
+  assert.deepStrictEqual(a.events.map((e) => e.type), ['toner_low'])
+  const b = st.recordSnapshot(d.id, Object.assign({}, base, { tonerState: 'bitti', pages: 1050 }))
+  assert.deepStrictEqual(b.events.map((e) => e.type), ['toner_empty'])
+  const c = st.recordSnapshot(d.id, Object.assign({}, base, { tonerState: 'bitti', pages: 1060 }))
+  assert.deepStrictEqual(c.events.map((e) => e.type), [], 'ayni toner icin tekrar uyarmamali')
+  st.manualTonerChange(d.id, {})
+  const e2 = st.recordSnapshot(d.id, Object.assign({}, base, { tonerState: 'azaldi', pages: 1200 }))
+  assert.deepStrictEqual(e2.events.map((x) => x.type), ['toner_low'], 'yeni toner icin yeniden uyarmali')
+})
+
+// --- 8. Tahmin ---
+test('toner bitis tahmini gunluk baski hizindan hesaplanir', () => {
+  const G = 86400000
+  const samples = []
+  for (let d = 30; d >= 0; d--) samples.push({ t: new Date(Date.now() - d * G).toISOString(), ok: true, pages: 10000 + (30 - d) * 50 })
+  const f = forecastToner({ samples, tonerPercent: 40, pagesOnCurrentToner: 900, avgPagesPerToner: 2400 })
+  assert.strictEqual(f.dailyRate, 50)
+  assert.strictEqual(f.remainingPages, 600) // 900 * 40 / 60
+  assert.strictEqual(f.daysLeft, 12)
+  assert.strictEqual(f.confidence, 'yüksek')
+})
+test('veri azsa tahmin yapilmaz, uydurma deger donmez', () => {
+  const f = forecastToner({ samples: [{ t: new Date().toISOString(), ok: true, pages: 100 }], tonerPercent: 50, pagesOnCurrentToner: 100 })
+  assert.strictEqual(f.daysLeft, null)
+  assert.strictEqual(f.date, null)
+})
+test('sayac sifirlanirsa negatif hiz uretilmez', () => {
+  const G = 86400000
+  const samples = [
+    { t: new Date(Date.now() - 10 * G).toISOString(), ok: true, pages: 9000 },
+    { t: new Date().toISOString(), ok: true, pages: 100 }
+  ]
+  const f = forecastToner({ samples, tonerPercent: 50, pagesOnCurrentToner: 100, avgPagesPerToner: 2000 })
+  assert.strictEqual(f.daysLeft, null)
 })
 
 setTimeout(() => {

@@ -3,6 +3,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { forecastToner } = require('./forecast')
 
 const DEFAULT_SETTINGS = {
   community: 'public',
@@ -15,8 +16,8 @@ const DEFAULT_SETTINGS = {
   rawSampleDays: 7, // bu suredan eskisi gunde 1 kayda indirilir
   maxSamplesPerDevice: 4000,
   codeMap: {}, // Teshis ekranindan eslenen Brother sayac kodlari
-  webEnabled: false,
-  webPassword: ''
+  webEnabled: true, // yazicinin web arayuzunden de oku (SNMP eksik kalirsa)
+  webTimeoutMs: 5000
 }
 
 function newId () {
@@ -169,7 +170,9 @@ class Store {
       drum: snapshot.drum && Number.isFinite(snapshot.drum.percent) ? snapshot.drum.percent : null,
       status: snapshot.statusText || snapshot.printerStatus || '',
       err: (snapshot.errors || []).map((e) => e.key).join(',') || '',
-      rc: Number.isFinite(snapshot.mapped && snapshot.mapped.tonerReplaceCount) ? snapshot.mapped.tonerReplaceCount : null
+      rc: Number.isFinite(snapshot.mapped && snapshot.mapped.tonerReplaceCount) ? snapshot.mapped.tonerReplaceCount : null,
+      ts: snapshot.tonerState || null, // yazicinin kendi bildirdigi durum: azaldi | bitti
+      src: snapshot.sources || {} // hangi deger SNMP'den, hangisi web arayuzunden
     }
 
     const created = []
@@ -179,6 +182,7 @@ class Store {
       let dirty = false
       if (snapshot.model && device.model !== snapshot.model) { device.model = snapshot.model; dirty = true }
       if (snapshot.serial && device.serial !== snapshot.serial) { device.serial = snapshot.serial; dirty = true }
+      if (snapshot.web && snapshot.web.path && device.webPath !== snapshot.web.path) { device.webPath = snapshot.web.path; dirty = true }
       if (dirty) this.saveSettings()
     }
 
@@ -204,17 +208,24 @@ class Store {
       this.saveSettings()
     }
 
-    // Toner azaldi uyarisi (ayni toner icin bir kez)
-    if (snapshot.ok && Number.isFinite(sample.toner) && sample.toner <= this.settings.tonerLowPercent) {
-      const already = this.events.some((e) => e.deviceId === device.id && e.type === 'toner_low' &&
-        (!device.tonerStartAt || e.at >= device.tonerStartAt))
-      if (!already) {
-        const ev = {
-          id: newId(), deviceId: device.id, type: 'toner_low', at: sample.t,
-          pages: sample.pages, percent: sample.toner
-        }
-        this.events.push(ev)
-        created.push(ev)
+    // Toner azaldi / bitti uyarilari (ayni toner icin birer kez).
+    // Kaynak: yazicinin kendi bildirdigi durum (hata biti ya da ekran metni)
+    // ya da yuzde esigi. Boylece yuzde bilinmese de uyari uretilir.
+    if (snapshot.ok) {
+      const lowByPercent = Number.isFinite(sample.toner) && sample.toner <= this.settings.tonerLowPercent
+      if (sample.ts === 'azaldi' || sample.ts === 'bitti' || lowByPercent) {
+        const ev = this.addOncePerToner(device, {
+          type: 'toner_low', at: sample.t, pages: sample.pages, percent: sample.toner,
+          by: sample.ts ? 'yazıcı bildirimi' : 'yüzde eşiği'
+        })
+        if (ev) created.push(ev)
+      }
+      if (sample.ts === 'bitti') {
+        const ev = this.addOncePerToner(device, {
+          type: 'toner_empty', at: sample.t, pages: sample.pages, percent: sample.toner,
+          by: 'yazıcı bildirimi'
+        })
+        if (ev) created.push(ev)
       }
     }
 
@@ -222,6 +233,16 @@ class Store {
     this.compact(deviceId)
     this.saveHistory()
     return { sample, events: created }
+  }
+
+  // Mevcut toner icin bu turden olay yoksa ekler
+  addOncePerToner (device, payload) {
+    const since = device.tonerStartAt || ''
+    const exists = this.events.some((e) => e.deviceId === device.id && e.type === payload.type && (!since || e.at >= since))
+    if (exists) return null
+    const ev = Object.assign({ id: newId(), deviceId: device.id }, payload)
+    this.events.push(ev)
+    return ev
   }
 
   // Toner degisimi olayini kaydeder ve "onceki tonerde kac sayfa" hesabini yapar
@@ -238,6 +259,9 @@ class Store {
       prevStartPages: startPages,
       prevStartAt: device.tonerStartAt || null,
       pagesOnPrevToner: pagesOnPrev,
+      daysOnPrevToner: device.tonerStartAt
+        ? Math.max(0, Math.round((new Date(at || Date.now()) - new Date(device.tonerStartAt)) / 86400000))
+        : null,
       // onceki tonerin baslangici gozlenmemisse sayi "en az" degerdir
       approximate: !device.tonerStartExact,
       by: by || (manual ? 'elle' : 'bilinmiyor'),
@@ -353,7 +377,17 @@ class Store {
       monthly: this.monthlyUsage(deviceId, 6),
       changes: this.events
         .filter((e) => e.deviceId === deviceId && e.type === 'toner_change')
+        .sort((a, b) => (a.at < b.at ? 1 : -1)),
+      timeline: this.events
+        .filter((e) => e.deviceId === deviceId)
         .sort((a, b) => (a.at < b.at ? 1 : -1))
+        .slice(0, 50),
+      forecast: forecastToner({
+        samples: this.samples[deviceId] || [],
+        tonerPercent: lastOk ? lastOk.toner : null,
+        pagesOnCurrentToner,
+        avgPagesPerToner: this.tonerStats(deviceId).avgPages
+      })
     }
   }
 

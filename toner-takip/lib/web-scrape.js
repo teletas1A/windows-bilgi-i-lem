@@ -88,3 +88,112 @@ async function readWebInfo (host, opts = {}) {
 }
 
 module.exports = { readWebInfo, extractRows, fetchPage, stripTags, needsLogin, CANDIDATE_PATHS }
+
+/* ------------------------------------------------------------------
+ * Web arayuzundeki etiketleri anlamlandirma
+ * Brother'in gomulu sunucusu modele/firmware'e/dile gore farkli etiketler
+ * kullanir. Asagidaki kaliplar Ingilizce ve Turkce arayuzleri karsilar;
+ * eslesen satirlar Teshis ekraninda gosterilir, boylece neyin nereden
+ * okundugu her zaman gorulebilir.
+ * ------------------------------------------------------------------ */
+
+const FIELD_PATTERNS = {
+  tonerPercent: [
+    /toner\s*(remaining|remain|level|life)/i,
+    /remaining\s*toner/i,
+    /kalan\s*toner/i,
+    /toner\s*(kalan|seviye|ömr|omr)/i
+  ],
+  tonerReplaceCount: [
+    /toner\s*replace[d]?\s*count/i,
+    /replace\s*toner\s*count/i,
+    /toner\s*(değiş|degis).*say/i,
+    /toner\s*replacement/i
+  ],
+  drumPercent: [
+    /drum\s*(remaining|life|remain)/i,
+    /remaining\s*drum/i,
+    /(dram|tambur)\s*(kalan|ömr|omr|yaşam|yasam)/i
+  ],
+  drumRemainingPages: [
+    /drum\s*remaining\s*pages/i,
+    /(dram|tambur)\s*kalan\s*sayfa/i
+  ],
+  pages: [
+    /^\s*(total\s*)?page\s*count/i,
+    /total\s*pages?\b/i,
+    /toplam\s*(basılan\s*)?sayfa/i,
+    /^\s*sayfa\s*saya/i
+  ],
+  statusText: [
+    /^\s*(machine\s*)?status\s*$/i,
+    /^\s*(makine\s*)?durum/i
+  ]
+}
+
+// "12,500" / "12.500" / "%75" / "75 %" / "1.234 sayfa" -> sayi
+function parseNumber (raw) {
+  if (raw == null) return null
+  let s = String(raw).trim()
+  if (!s) return null
+  // binlik ayiraclarini temizle (3'erli gruplar)
+  s = s.replace(/(\d)[.,](?=\d{3}\b)/g, '$1')
+  const m = s.match(/-?\d+(?:[.,]\d+)?/)
+  if (!m) return null
+  const n = Number(m[0].replace(',', '.'))
+  return Number.isFinite(n) ? n : null
+}
+
+function looksLikePercent (raw) {
+  return /%/.test(String(raw))
+}
+
+// Etiket/deger satirlarindan bilinen alanlari cikarir
+function mapWebRows (rows) {
+  const out = { matched: {} }
+  for (const [field, patterns] of Object.entries(FIELD_PATTERNS)) {
+    for (const row of rows) {
+      if (!patterns.some((re) => re.test(row.label))) continue
+      if (field === 'statusText') {
+        if (row.value) { out.statusText = row.value; out.matched[field] = row }
+        break
+      }
+      const n = parseNumber(row.value)
+      if (n == null) continue
+      if ((field === 'tonerPercent' || field === 'drumPercent')) {
+        // Yuzde olmayan bir deger (orn. kalan sayfa) yuzde yerine gecmesin
+        if (!looksLikePercent(row.value) && n > 100) continue
+        out[field] = Math.max(0, Math.min(100, Math.round(n)))
+      } else {
+        out[field] = Math.round(n)
+      }
+      out.matched[field] = row
+      break
+    }
+  }
+  return out
+}
+
+// Tek cihaz icin web arayuzunden kullanilabilir alanlari dondurur.
+// knownPath verilirse once o denenir (her sorguda tum adresleri taramamak icin).
+async function readWebFields (host, opts = {}) {
+  const paths = opts.knownPath
+    ? [opts.knownPath, ...CANDIDATE_PATHS.filter((p) => p !== opts.knownPath)]
+    : CANDIDATE_PATHS
+  for (const p of paths) {
+    const res = await fetchPage(host, p, opts)
+    if (res.status !== 200) continue
+    const rows = extractRows(res.html)
+    if (!rows.length) continue
+    const mapped = mapWebRows(rows)
+    const useful = ['tonerPercent', 'tonerReplaceCount', 'drumPercent', 'pages'].some((k) => mapped[k] != null)
+    if (useful) return Object.assign({ path: p, rowCount: rows.length, login: needsLogin(res.html) }, mapped)
+    if (opts.stopAtFirstTable) return Object.assign({ path: p, rowCount: rows.length, login: needsLogin(res.html) }, mapped)
+  }
+  return null
+}
+
+module.exports.mapWebRows = mapWebRows
+module.exports.readWebFields = readWebFields
+module.exports.parseNumber = parseNumber
+module.exports.FIELD_PATTERNS = FIELD_PATTERNS

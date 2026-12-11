@@ -3,6 +3,7 @@
 const { STD, SUPPLIES, SUPPLY_TYPE, BROTHER, WALK_TREES } = require('./oids')
 const { get, walk, withSession, asString, asNumber } = require('./snmp-client')
 const blob = require('./brother-blob')
+const { readWebFields } = require('./web-scrape')
 
 const ERROR_BITS = [
   ['lowPaper', 'Kagit azaldi'],
@@ -101,6 +102,8 @@ async function pollPrinter (host, opts = {}) {
     supplies: [],
     brother: {},
     mapped: {},
+    web: null,
+    sources: {}, // hangi deger nereden geldi: 'snmp' | 'web'
     durationMs: 0
   }
 
@@ -168,8 +171,62 @@ async function pollPrinter (host, opts = {}) {
     result.error = e && e.message ? e.message : String(e)
   }
 
+  // SNMP'den gelenleri isaretle
+  if (result.toner.percent != null) result.sources.toner = 'snmp'
+  if (result.drum.percent != null) result.sources.drum = 'snmp'
+  if (result.pages != null) result.sources.pages = 'snmp'
+  if (result.mapped.tonerReplaceCount != null) result.sources.tonerReplaceCount = 'snmp'
+
+  // Web arayuzu: SNMP'nin vermedigi degerleri yazicinin kendi sayfasindan tamamla.
+  // (Kullanicinin arayuzde gordugu "toner azaldi / degisim sayisi" bilgisi buradadir.)
+  if (opts.web !== false && opts.web) {
+    try {
+      const w = await readWebFields(host, { knownPath: opts.webPath, timeoutMs: opts.webTimeoutMs || 5000 })
+      if (w) {
+        result.web = w
+        if (result.toner.percent == null && w.tonerPercent != null) {
+          result.toner.percent = w.tonerPercent
+          result.sources.toner = 'web'
+        }
+        if (result.drum.percent == null && w.drumPercent != null) {
+          result.drum.percent = w.drumPercent
+          result.sources.drum = 'web'
+        }
+        if (result.pages == null && w.pages != null) {
+          result.pages = w.pages
+          result.sources.pages = 'web'
+        }
+        if (result.mapped.tonerReplaceCount == null && w.tonerReplaceCount != null) {
+          result.mapped.tonerReplaceCount = w.tonerReplaceCount
+          result.sources.tonerReplaceCount = 'web'
+        }
+        if (!result.statusText && w.statusText) result.statusText = w.statusText
+        if (!result.ok && (w.pages != null || w.tonerPercent != null)) {
+          // SNMP kapali ama web arayuzu cevap veriyor: cihaz ayakta sayilir
+          result.ok = true
+          result.error = (result.error || '') + ' (SNMP yanit vermedi, degerler web arayuzunden okundu)'
+        }
+      }
+    } catch (e) { /* web arayuzu yoksa sorun degil */ }
+  }
+
+  // Toner durumu: "azaldi" / "bitti" tek yerde belirlensin
+  result.tonerState = classifyToner(result)
+
   result.durationMs = Date.now() - started
   return result
+}
+
+// Yazicinin kendi bildirdigi toner durumu (hata bitleri + durum metni + yuzde)
+const EMPTY_RE = /replace\s*toner|toner\s*(ended|empty|life\s*end)|toner.*bit|toneri?\s*(değiştir|degistir)/i
+const LOW_RE = /toner\s*low|low\s*toner|toner\s*az|az\s*toner|toner\s*bitmek/i
+
+function classifyToner (r) {
+  const errs = (r.errors || []).map((e) => e.key)
+  const text = [r.statusText, r.consoleText].filter(Boolean).join(' ')
+  if (errs.includes('noToner') || EMPTY_RE.test(text) || r.toner.percent === 0) return 'bitti'
+  if (errs.includes('lowToner') || LOW_RE.test(text)) return 'azaldi'
+  return null
 }
 
 // Teshis: ham SNMP agaclarini dok
@@ -200,4 +257,4 @@ async function probePrinter (host, opts = {}) {
   return out
 }
 
-module.exports = { pollPrinter, probePrinter, decodeErrorState, toPercent, buildSupplies, ERROR_BITS }
+module.exports = { pollPrinter, probePrinter, decodeErrorState, toPercent, buildSupplies, classifyToner, ERROR_BITS }

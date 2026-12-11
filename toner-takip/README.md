@@ -9,11 +9,22 @@ Ne yapar:
 - Toner ve dram seviyesini, toplam sayfa sayacını ve cihaz durumunu düzenli aralıklarla okur
 - **Toner değişimlerini kendisi yakalar** ve her toner için *kaç sayfa basıldığını* ve *hangi tarihte
   değiştiğini* kaydeder
-- Toner başına ortalama baskıyı, aylık sayfa kullanımını ve toner azaldı uyarılarını gösterir
+- Yazıcının kendi bildirdiği **"toner azaldı" / "toner bitti"** durumlarını tarihleriyle kaydeder
+- Toner başına ortalama baskıyı, aylık sayfa kullanımını ve **tahmini toner bitiş tarihini** gösterir
+- Panelde "Yapılacaklar" listesi: hangi cihazın toneri bitti, hangisi kaç gün sonra bitecek
 - Tüm geçmişi Excel'de açılabilen CSV olarak dışarı aktarır
 
-Veriler yazıcıdan **SNMP** ile okunur (varsayılan topluluk adı `public`, port 161). Ek olarak
-yazıcının web arayüzündeki bakım bilgileri de okunabilir (Teşhis sekmesi).
+Veriler yazıcıdan **SNMP** ile okunur (varsayılan topluluk adı `public`, port 161). SNMP bir değeri
+vermezse uygulama aynı bilgiyi **yazıcının web arayüzünden** okur (Bakım Bilgileri sayfasındaki
+"Page Counter", "Toner Replace Count", "Drum Remaining Life" gibi satırlar; Türkçe arayüz de
+desteklenir). Her kartta değerin nereden geldiği "Veri kaynağı" satırında yazar.
+
+## Tahmini bitiş tarihi
+
+Son 30 günün sayaç farkından günlük ortalama baskı hesaplanır; toner yüzdesi (ya da yüzde yoksa
+o cihazda gözlenen ortalama toner ömrü) ile birleştirilip tahmini bitiş tarihi çıkarılır. Tahminin
+neye dayandığı ve güven düzeyi, kartta ilgili satırın üzerine gelince görünür. Veri yetersizse
+uydurma bir tarih üretilmez, "veri birikiyor" yazar.
 
 ## Kurulum (hazır EXE)
 

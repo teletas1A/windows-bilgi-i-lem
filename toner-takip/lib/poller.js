@@ -19,14 +19,18 @@ class Poller {
       port: s.snmpPort,
       timeoutMs: s.timeoutMs,
       retries: s.retries,
-      codeMap: s.codeMap || {}
+      codeMap: s.codeMap || {},
+      web: s.webEnabled !== false,
+      webTimeoutMs: s.webTimeoutMs || 5000
     }
   }
 
   async pollOne (deviceId) {
     const d = this.store.getDevice(deviceId)
     if (!d) return null
-    const snapshot = await pollPrinter(d.host, this.snmpOpts())
+    // Cihazin web arayuzunde daha once ise yarayan adres varsa once o denenir
+    const opts = Object.assign(this.snmpOpts(), { webPath: d.webPath })
+    const snapshot = await pollPrinter(d.host, opts)
     const res = this.store.recordSnapshot(deviceId, snapshot)
     this.onEvent({ type: 'device-updated', deviceId, snapshot, events: res.events })
     return { snapshot, events: res.events }

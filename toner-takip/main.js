@@ -121,7 +121,9 @@ function registerIpc () {
     port: store.settings.snmpPort,
     timeoutMs: store.settings.timeoutMs,
     retries: 0,
-    codeMap: store.settings.codeMap
+    codeMap: store.settings.codeMap,
+    web: store.settings.webEnabled !== false,
+    webTimeoutMs: store.settings.webTimeoutMs || 5000
   }))
 
   h('probe', (host) => probePrinter(host, {

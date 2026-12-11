@@ -42,9 +42,11 @@
         <div class="tile card"><span class="label">Cihaz</span><strong id="tileDevices">-</strong></div>
         <div class="tile card"><span class="label">Çevrimdışı</span><strong id="tileOffline">-</strong></div>
         <div class="tile card"><span class="label">Toneri azalan</span><strong id="tileLow">-</strong></div>
+        <div class="tile card"><span class="label">Yakında bitecek</span><strong id="tileSoon">-</strong></div>
         <div class="tile card"><span class="label">Toplam sayaç</span><strong id="tileTotal">-</strong></div>
       </div>
     </div>
+    <div id="alerts"></div>
     <div id="cards" class="cards"></div>
     <p id="emptyHint" class="empty hidden">Henüz cihaz eklenmedi. <b>Cihazlar</b> sekmesinden IP adresi ile ekleyin ya da ağınızı tarayın.</p>
   </section>
@@ -126,8 +128,9 @@
         <label>Toner azaldı eşiği (%) <input id="setLow" type="number" min="1" max="99"></label>
         <label>Değişim sayılacak sıçrama (%) <input id="setJump" type="number" min="5" max="99"></label>
       </div>
-      <h2>Windows</h2>
+      <h2>Okuma kaynakları ve Windows</h2>
       <div class="form-grid">
+        <label class="check"><input id="setWeb" type="checkbox"> Yazıcının web arayüzünden de oku (SNMP eksik kalırsa toner/sayaç bilgisi oradan alınır)</label>
         <label class="check"><input id="setTray" type="checkbox"> Pencere kapatılınca sistem tepsisinde çalışmaya devam et</label>
         <label class="check"><input id="setAutostart" type="checkbox"> Windows açılışında başlat</label>
       </div>

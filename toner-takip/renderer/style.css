@@ -168,3 +168,16 @@ tbody tr:hover { background: var(--hover); }
 .empty { padding: 30px; text-align: center; color: var(--text-secondary); }
 .scan-row { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
 pre.raw { background: var(--page); border: 1px solid var(--border); border-radius: 6px; padding: 8px; max-height: 260px; overflow: auto; font-size: 11px; }
+
+/* Yapilacaklar seridi */
+.alerts { padding: 12px 14px; }
+.alert-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+.alert-row .badge .dot { width: 9px; height: 9px; }
+
+/* Zaman cizelgesi */
+.timeline { display: flex; flex-direction: column; gap: 2px; }
+.tl-row { display: grid; grid-template-columns: 16px 140px 1fr; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
+.tl-date { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.critical-text { color: var(--critical); }
+.warning-text { color: #8a5a00; }
+:root[data-theme="dark"] .warning-text { color: var(--warning); }

@@ -64,16 +64,65 @@ function meterHtml (title, percent, st) {
 function badgeHtml (view) {
   const last = view.last
   if (!last || !last.ok) return '<span class="badge off"><span class="dot"></span>Erişilemiyor</span>'
-  const st = tonerState(last.toner, state.settings.tonerLowPercent || 15)
-  /* durum: anlik okuma; toner seviyesi ayni okumadan gelir */
+  // Önce yazıcının kendi bildirimi (arayüzünde gördüğünüz durum)
+  if (last.ts === 'bitti') return '<span class="badge critical"><span class="dot"></span>Toner bitti</span>'
+  if (last.ts === 'azaldi') return '<span class="badge warning"><span class="dot"></span>Toner azaldı</span>'
   if (last.err) {
     const crit = /noToner|jammed|doorOpen|noPaper/.test(last.err)
     return '<span class="badge ' + (crit ? 'critical' : 'warning') + '"><span class="dot"></span>' + esc(last.status || 'Uyarı') + '</span>'
   }
+  const st = tonerState(last.toner, state.settings.tonerLowPercent || 15)
   if (st.key === 'critical' || st.key === 'warning') {
     return '<span class="badge ' + st.key + '"><span class="dot"></span>Toner ' + st.label.toLowerCase() + '</span>'
   }
   return '<span class="badge good"><span class="dot"></span>' + esc(last.status || 'Hazır') + '</span>'
+}
+
+// Tahmini bitiş metni: hangi veriye dayandığı ve güveni ile birlikte
+function forecastHtml (v) {
+  const f = v.forecast
+  if (!f || f.daysLeft == null) {
+    return '<div class="stat"><div class="k">Tahmini bitiş</div><div class="v" style="font-size:13px" ' +
+      'title="En az birkaç günlük sayaç geçmişi birikince hesaplanır">' +
+      '<span class="muted">veri birikiyor</span></div></div>'
+  }
+  const cls = f.daysLeft <= 7 ? 'critical' : (f.daysLeft <= 21 ? 'warning' : '')
+  const title = 'Günlük ortalama ' + fmtNum(f.dailyRate) + ' sayfa (' + fmtNum(f.rateSpanDays) +
+    ' günlük veri), kalan ~' + fmtNum(f.remainingPages) + ' sayfa, dayanak: ' + f.basis + ', güven: ' + f.confidence
+  return '<div class="stat"><div class="k">Tahmini bitiş</div><div class="v' + (cls ? ' ' + cls + '-text' : '') +
+    '" style="font-size:13px" title="' + esc(title) + '">' + fmtDate(f.date, false) +
+    ' <span class="muted small">(~' + f.daysLeft + ' gün)</span></div></div>'
+}
+
+// Sipariş / müdahale listesi
+function alertsHtml (views) {
+  const items = []
+  for (const v of views) {
+    const d = v.device
+    const last = v.lastOk || v.last || {}
+    const f = v.forecast || {}
+    if (v.last && v.last.ts === 'bitti') items.push({ k: 'critical', t: d.name + ': toner bitti, değiştirilmeli' })
+    else if (v.last && v.last.ts === 'azaldi') items.push({ k: 'warning', t: d.name + ': toner azaldı' })
+    else if (Number.isFinite(f.daysLeft) && f.daysLeft <= 14) {
+      items.push({ k: 'warning', t: d.name + ': tahmini ' + f.daysLeft + ' gün sonra bitiyor (' + fmtDate(f.date, false) + ')' })
+    }
+    if (v.last && v.last.ok === false) items.push({ k: 'off', t: d.name + ': cihaza ulaşılamıyor (' + d.host + ')' })
+    if (Number.isFinite(last.drum) && last.drum <= 10) items.push({ k: 'warning', t: d.name + ': dram ünitesi ömrünü tamamlamak üzere (%' + last.drum + ')' })
+  }
+  if (!items.length) return ''
+  const order = { critical: 0, warning: 1, off: 2 }
+  items.sort((a, b) => order[a.k] - order[b.k])
+  return '<div class="card alerts"><h2>Yapılacaklar</h2>' +
+    items.map((i) => '<div class="alert-row"><span class="badge ' + i.k + '"><span class="dot"></span></span>' +
+      '<span>' + esc(i.t) + '</span></div>').join('') + '</div>'
+}
+
+function sourceLabel (src) {
+  if (!src || !Object.keys(src).length) return '—'
+  const vals = new Set(Object.values(src))
+  if (vals.has('snmp') && vals.has('web')) return 'SNMP + web arayüzü'
+  if (vals.has('web')) return 'web arayüzü'
+  return 'SNMP'
 }
 
 /* ---------- aylık sayfa grafiği (tek seri, mavi) ---------- */
@@ -197,6 +246,14 @@ function renderPanel () {
   $('#tileLow').textContent = lowCount
   $('#tileTotal').textContent = fmtNum(total)
 
+  let soon = 0
+  for (const v of views) {
+    const f = v.forecast || {}
+    if ((v.last && (v.last.ts === 'bitti' || v.last.ts === 'azaldi')) || (Number.isFinite(f.daysLeft) && f.daysLeft <= 14)) soon++
+  }
+  $('#tileSoon').textContent = soon
+  $('#alerts').innerHTML = alertsHtml(views)
+
   const wrap = $('#cards')
   wrap.innerHTML = ''
   $('#emptyHint').classList.toggle('hidden', views.length > 0)
@@ -221,7 +278,10 @@ function renderPanel () {
       '<div class="stat"><div class="k">Toner başına ortalama</div><div class="v">' + fmtNum(v.tonerStats.avgPages) + '</div></div>' +
       '<div class="stat"><div class="k">Son toner değişimi</div><div class="v" style="font-size:13px">' +
       (lastChange ? fmtDate(lastChange.at, false) + ' <span class="muted small">(' + daysSince(lastChange.at) + " gün)</span>" : '—') +
-      '</div></div></div>' +
+      '</div></div>' + forecastHtml(v) +
+      '<div class="stat"><div class="k">Veri kaynağı</div><div class="v" style="font-size:13px">' +
+      esc(sourceLabel(data.src)) + '</div></div>' +
+      '</div>' +
       '<div class="dev-actions">' +
       '<button class="btn small primary js-change">Toner değiştirdim</button>' +
       '<button class="btn small js-detail">Detay</button>' +
@@ -279,6 +339,7 @@ async function openDetail (id) {
   const rows = (v.changes || []).map((e) =>
     '<tr><td>' + fmtDate(e.at) + '</td><td class="num">' + fmtNum(e.pages) + '</td><td class="num">' +
     fmtNum(e.pagesOnPrevToner) + (e.approximate && e.pagesOnPrevToner != null ? ' <span class="tag">en az</span>' : '') +
+    '</td><td class="num">' + (e.daysOnPrevToner == null ? '—' : e.daysOnPrevToner) +
     '</td><td>' + esc(e.by) + '</td><td>' + esc(e.note || e.detail || '') + '</td></tr>').join('')
 
   body.innerHTML = '<h2>' + esc(d.name) + '</h2>' +
@@ -290,8 +351,9 @@ async function openDetail (id) {
     '<div class="stat"><div class="k">Toner başına ortalama</div><div class="v">' + fmtNum(v.tonerStats.avgPages) + '</div></div>' +
     '</div>' +
     '<div style="margin:16px 0">' + barChart((v.monthly || []).map((m) => ({ label: m.month, value: m.pages, partial: m.partial })), { title: 'Aylık basılan sayfa' }) + '</div>' +
-    '<h3>Toner değişim geçmişi</h3>' +
-    (rows ? '<div class="table-wrap"><table><thead><tr><th>Tarih</th><th class="num">Sayaç</th><th class="num">O tonerde basılan</th><th>Tespit</th><th>Not</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+    '<h3>Zaman çizelgesi</h3>' + timelineHtml(v) +
+    '<h3 style="margin-top:16px">Toner değişim geçmişi</h3>' +
+    (rows ? '<div class="table-wrap"><table><thead><tr><th>Tarih</th><th class="num">Sayaç</th><th class="num">O tonerde basılan</th><th class="num">Gün</th><th>Tespit</th><th>Not</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
       : '<p class="muted small">Henüz kayıtlı toner değişimi yok.</p>') +
     '<h3 style="margin-top:16px">Bu tonerin başlangıcı</h3>' +
     '<div class="form-row"><label>Başlangıç sayacı <input id="edStart" type="number" value="' + (d.tonerStartPages == null ? '' : d.tonerStartPages) + '"></label>' +
@@ -305,6 +367,27 @@ async function openDetail (id) {
   }
   wireChart(body)
   openModal()
+}
+
+const OLAY_ADI = {
+  toner_change: { t: 'Toner değiştirildi', k: 'good' },
+  toner_empty: { t: 'Toner bitti', k: 'critical' },
+  toner_low: { t: 'Toner azaldı', k: 'warning' }
+}
+
+function timelineHtml (v) {
+  const evs = v.timeline || []
+  if (!evs.length) return '<p class="muted small">Henüz olay kaydı yok. Uygulama çalıştıkça buraya toner azaldı / bitti / değiştirildi kayıtları düşer.</p>'
+  return '<div class="timeline">' + evs.map((e) => {
+    const meta = OLAY_ADI[e.type] || { t: e.type, k: 'off' }
+    const extra = e.type === 'toner_change' && e.pagesOnPrevToner != null
+      ? ' · önceki tonerde ' + fmtNum(e.pagesOnPrevToner) + ' sayfa' + (e.daysOnPrevToner != null ? ', ' + e.daysOnPrevToner + ' gün' : '')
+      : (Number.isFinite(e.percent) ? ' · %' + e.percent : '')
+    return '<div class="tl-row"><span class="badge ' + meta.k + '"><span class="dot"></span></span>' +
+      '<span class="tl-date">' + fmtDate(e.at) + '</span>' +
+      '<span class="tl-text">' + esc(meta.t) + esc(extra) +
+      (e.by ? ' <span class="muted small">(' + esc(e.by) + ')</span>' : '') + '</span></div>'
+  }).join('') + '</div>'
 }
 
 function openModal () { $('#modal').classList.remove('hidden') }
@@ -464,6 +547,7 @@ function renderSettings () {
   $('#setTimeout').value = s.timeoutMs || 4000
   $('#setLow').value = s.tonerLowPercent || 15
   $('#setJump').value = s.tonerJumpPercent || 20
+  $('#setWeb').checked = s.webEnabled !== false
   $('#setTray').checked = s.minimizeToTray !== false
   $('#setAutostart').checked = !!s.startWithWindows
 }
@@ -577,6 +661,7 @@ function wire () {
       timeoutMs: Number($('#setTimeout').value) || 4000,
       tonerLowPercent: Number($('#setLow').value) || 15,
       tonerJumpPercent: Number($('#setJump').value) || 20,
+      webEnabled: $('#setWeb').checked,
       minimizeToTray: $('#setTray').checked,
       startWithWindows: $('#setAutostart').checked
     }
