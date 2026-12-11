@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>Brother Toner Takip</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="icon.png" alt="" width="28" height="28">
+    <div>
+      <h1>Brother Toner Takip</h1>
+      <p id="lastRun" class="muted">Yükleniyor...</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <button id="btnPollAll" class="btn primary">Şimdi sorgula</button>
+    <button id="btnTheme" class="btn ghost" title="Açık / koyu tema">Koyu tema</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="panel">Panel</button>
+  <button class="tab" data-tab="cihazlar">Cihazlar</button>
+  <button class="tab" data-tab="gecmis">Toner geçmişi</button>
+  <button class="tab" data-tab="teshis">Teşhis</button>
+  <button class="tab" data-tab="ayarlar">Ayarlar</button>
+</nav>
+
+<main>
+  <!-- PANEL -->
+  <section id="tab-panel" class="tabpane active">
+    <div class="hero-row">
+      <figure class="hero card">
+        <figcaption class="label">Bu ay basılan sayfa (tüm cihazlar)</figcaption>
+        <div id="heroPages" class="hero-value">-</div>
+        <div id="heroDelta" class="delta muted">-</div>
+      </figure>
+      <div class="tiles">
+        <div class="tile card"><span class="label">Cihaz</span><strong id="tileDevices">-</strong></div>
+        <div class="tile card"><span class="label">Çevrimdışı</span><strong id="tileOffline">-</strong></div>
+        <div class="tile card"><span class="label">Toneri azalan</span><strong id="tileLow">-</strong></div>
+        <div class="tile card"><span class="label">Toplam sayaç</span><strong id="tileTotal">-</strong></div>
+      </div>
+    </div>
+    <div id="cards" class="cards"></div>
+    <p id="emptyHint" class="empty hidden">Henüz cihaz eklenmedi. <b>Cihazlar</b> sekmesinden IP adresi ile ekleyin ya da ağınızı tarayın.</p>
+  </section>
+
+  <!-- CIHAZLAR -->
+  <section id="tab-cihazlar" class="tabpane">
+    <div class="card">
+      <h2>Cihaz ekle</h2>
+      <div class="form-row">
+        <label>Ad <input id="newName" placeholder="Muhasebe yazıcısı"></label>
+        <label>IP adresi <input id="newHost" placeholder="192.168.1.50"></label>
+        <label>Konum <input id="newLocation" placeholder="2. kat"></label>
+        <button id="btnTest" class="btn">Bağlantıyı dene</button>
+        <button id="btnAdd" class="btn primary">Ekle</button>
+      </div>
+      <p id="addMsg" class="msg"></p>
+    </div>
+
+    <div class="card">
+      <h2>Ağı tara</h2>
+      <div class="form-row">
+        <label>Ağ <input id="scanBase" placeholder="192.168.1"></label>
+        <button id="btnScan" class="btn">Taramayı başlat</button>
+        <span id="scanStatus" class="muted"></span>
+      </div>
+      <div id="scanResults"></div>
+    </div>
+
+    <div class="card">
+      <h2>Kayıtlı cihazlar</h2>
+      <div class="table-wrap"><table id="deviceTable">
+        <thead><tr><th>Ad</th><th>IP</th><th>Model</th><th>Seri no</th><th>Konum</th><th>Durum</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <button id="btnExportDevices" class="btn ghost">Cihaz listesini CSV indir</button>
+    </div>
+  </section>
+
+  <!-- GECMIS -->
+  <section id="tab-gecmis" class="tabpane">
+    <div class="card">
+      <div class="form-row">
+        <label>Cihaz <select id="histDevice"><option value="">Tümü</option></select></label>
+        <button id="btnExportHistory" class="btn ghost">CSV indir</button>
+      </div>
+      <div class="table-wrap"><table id="histTable">
+        <thead><tr><th>Tarih</th><th>Cihaz</th><th>Sayaç</th><th>Önceki tonerde basılan</th><th>Tespit</th><th>Not</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="muted small">“en az” işaretli satırlar: o tonerin takıldığı an kayıtlı olmadığı için değer alt sınırdır. Sonraki değişimler kesin olur.</p>
+    </div>
+  </section>
+
+  <!-- TESHIS -->
+  <section id="tab-teshis" class="tabpane">
+    <div class="card">
+      <h2>Cihaz teşhisi</h2>
+      <p class="muted small">Yazıcının SNMP ağacını ve web arayüzündeki bakım bilgilerini ham haliyle gösterir.
+        Brother sayaç kodlarından hangisinin “toner değişim sayısı” olduğunu burada bir kez eşleştirebilirsiniz.</p>
+      <div class="form-row">
+        <label>IP adresi <input id="probeHost" placeholder="192.168.1.50"></label>
+        <button id="btnProbe" class="btn primary">SNMP tara</button>
+        <button id="btnWeb" class="btn">Web arayüzünü oku</button>
+        <span id="probeStatus" class="muted"></span>
+      </div>
+      <div id="probeOut"></div>
+    </div>
+  </section>
+
+  <!-- AYARLAR -->
+  <section id="tab-ayarlar" class="tabpane">
+    <div class="card">
+      <h2>Sorgulama</h2>
+      <div class="form-grid">
+        <label>SNMP topluluk adı <input id="setCommunity"></label>
+        <label>SNMP portu <input id="setPort" type="number" min="1" max="65535"></label>
+        <label>Sorgu aralığı (dakika) <input id="setInterval" type="number" min="1" max="1440"></label>
+        <label>Zaman aşımı (ms) <input id="setTimeout" type="number" min="500" max="30000"></label>
+        <label>Toner azaldı eşiği (%) <input id="setLow" type="number" min="1" max="99"></label>
+        <label>Değişim sayılacak sıçrama (%) <input id="setJump" type="number" min="5" max="99"></label>
+      </div>
+      <h2>Windows</h2>
+      <div class="form-grid">
+        <label class="check"><input id="setTray" type="checkbox"> Pencere kapatılınca sistem tepsisinde çalışmaya devam et</label>
+        <label class="check"><input id="setAutostart" type="checkbox"> Windows açılışında başlat</label>
+      </div>
+      <div class="form-row">
+        <button id="btnSaveSettings" class="btn primary">Kaydet</button>
+        <button id="btnDataFolder" class="btn ghost">Veri klasörünü aç</button>
+        <span id="settingsMsg" class="msg"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-box card">
+    <button id="modalClose" class="modal-close" aria-label="Kapat">&times;</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div id="tooltip" class="tooltip hidden" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

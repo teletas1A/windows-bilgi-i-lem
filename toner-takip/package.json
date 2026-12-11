@@ -1,0 +1,54 @@
+{
+  "name": "brother-toner-takip",
+  "version": "1.0.0",
+  "description": "Brother ag yazicilari icin toner ve sayfa sayaci takip uygulamasi",
+  "author": "Bilgi Islem",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "probe": "node tools/probe.js",
+    "test": "node test/run-tests.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "net-snmp": "^3.11.2"
+  },
+  "devDependencies": {
+    "electron": "31.7.6",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "com.bilgiislem.tonertakip",
+    "productName": "Brother Toner Takip",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**/*",
+      "renderer/**/*",
+      "node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Brother Toner Takip"
+    }
+  }
+}
