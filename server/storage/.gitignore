@@ -1,0 +1,4 @@
+# Yüklenen dosyalar depoya gönderilmez; klasör yapısı korunur.
+*
+!.gitignore
+!.htaccess

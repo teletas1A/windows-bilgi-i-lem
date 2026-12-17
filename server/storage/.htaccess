@@ -1,0 +1,6 @@
+# Yüklenen dosyalara doğrudan erişim yasak. Sadece panel (download.php) üzerinden erişilir.
+Require all denied
+<IfModule !mod_authz_core.c>
+  Order allow,deny
+  Deny from all
+</IfModule>

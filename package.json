@@ -1,8 +1,8 @@
 {
-  "name": "guvenli-bilgi-islem",
+  "name": "gvn-agent",
   "version": "1.0.0",
-  "description": "Guvenli Bilgi Islem - masaustu uygulamasi",
-  "author": "Guvenli Bilgi Islem",
+  "description": "GVN Bilgi Islem - arka plan ajani",
+  "author": "GVN Bilgi Islem",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -13,10 +13,10 @@
     "electron-builder": "24.13.3"
   },
   "build": {
-    "appId": "com.guvenlibilgiislem.win",
-    "productName": "Guvenli Bilgi Islem",
+    "appId": "com.gvn.agent",
+    "productName": "GVN",
     "directories": { "output": "dist" },
-    "files": [ "main.js" ],
+    "files": [ "main.js", "lib/**/*", "icon.ico" ],
     "extraResources": [ "icon.ico" ],
     "win": {
       "target": [ { "target": "nsis", "arch": ["x64"] } ],
@@ -25,10 +25,11 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Guvenli Bilgi Islem"
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": false,
+      "runAfterFinish": true,
+      "shortcutName": "GVN"
     }
   }
 }
